@@ -6,11 +6,15 @@ A Python bot that plays Balatro via the [coder/balatrobot](https://github.com/co
 
 ```powershell
 # 1. Start Balatro with the balatrobot mod loaded
-pwsh -File scripts/serve.ps1
+.\scripts\serve.ps1
 
 # 2. In another terminal, run the bot
 uv run python -m scripts.play
 ```
+
+> If `.\scripts\serve.ps1` errors with "execution policy", run
+> `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once.
+> Works on both Windows PowerShell 5.1 (`powershell.exe`) and PowerShell 7 (`pwsh`).
 
 The `serve.ps1` wrapper exists because upstream `uvx balatrobot serve` cannot
 auto-detect Balatro outside the default Steam location and silently ignores
