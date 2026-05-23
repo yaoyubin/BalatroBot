@@ -1,11 +1,13 @@
 # scripts/bot-mode.ps1
 # Enable Lovely/Steamodded/balatrobot mods by restoring version.dll.
 # Usage:  pwsh -File scripts/bot-mode.ps1
-# Configure: set $env:BALATRO_DIR if your install is not at the Steam default.
+# Configure: set $env:BALATROBOT_BALATRO_PATH (preferred — also used by `uvx balatrobot serve`).
+#            $env:BALATRO_DIR is kept as a fallback for backward compatibility.
 
 $ErrorActionPreference = "Stop"
 
-$BalatroDir = if ($env:BALATRO_DIR) { $env:BALATRO_DIR } `
+$BalatroDir = if ($env:BALATROBOT_BALATRO_PATH) { $env:BALATROBOT_BALATRO_PATH } `
+    elseif ($env:BALATRO_DIR) { $env:BALATRO_DIR } `
     else { "C:\Program Files (x86)\Steam\steamapps\common\Balatro" }
 
 $Dll = Join-Path $BalatroDir "version.dll"

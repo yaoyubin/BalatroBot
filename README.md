@@ -17,7 +17,14 @@ uv run python -m scripts.play
 - `scripts/bot-mode.ps1`   — enable Lovely/Steamodded/balatrobot (achievements disabled)
 - `scripts/vanilla-mode.ps1` — disable mods, play vanilla (achievements restored)
 
-Set `$env:BALATRO_DIR` if your Balatro install isn't at the Steam default.
+If your Balatro install isn't at the Steam default, set one env var that both
+`uvx balatrobot serve` and the mode-switch scripts use:
+
+```powershell
+setx BALATROBOT_BALATRO_PATH "E:\Games\steamapps\common\Balatro"   # your path here
+```
+
+(Open a new PowerShell after `setx` for it to take effect.)
 
 ## Strategy layers
 
