@@ -1,0 +1,106 @@
+"""JSON-RPC 2.0 client for the balatrobot mod.
+
+Wraps every API method documented at https://coder.github.io/balatrobot/api/ as a
+typed Python call. The transport is plain HTTP POST against 127.0.0.1:12346.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+import requests
+
+DEFAULT_URL = "http://127.0.0.1:12346"
+DEFAULT_TIMEOUT = 5.0
+
+
+class RpcError(RuntimeError):
+    def __init__(self, code: int, message: str, data: Any = None):
+        super().__init__(f"[{code}] {message}")
+        self.code = code
+        self.data = data
+
+
+class BalatroClient:
+    def __init__(self, url: str = DEFAULT_URL, timeout: float = DEFAULT_TIMEOUT):
+        self.url = url
+        self.timeout = timeout
+        self._session = requests.Session()
+        self._id = 0
+
+    def _rpc(self, method: str, params: dict | None = None) -> Any:
+        self._id += 1
+        payload = {"jsonrpc": "2.0", "method": method, "params": params or {}, "id": self._id}
+        try:
+            response = self._session.post(self.url, json=payload, timeout=self.timeout)
+        except requests.ConnectionError:
+            # One retry for transient connection failures (mod restart, etc.)
+            response = self._session.post(self.url, json=payload, timeout=self.timeout)
+        data = response.json()
+        if "error" in data:
+            err = data["error"]
+            raise RpcError(err.get("code", -32000), err.get("message", "unknown"), err.get("data"))
+        return data["result"]
+
+    # --- Core ---
+    def health(self) -> dict:
+        return self._rpc("health")
+
+    def gamestate(self) -> dict:
+        return self._rpc("gamestate")
+
+    # --- Game control ---
+    def start(self, deck: str = "RED", stake: str = "WHITE", seed: str | None = None) -> dict:
+        params: dict = {"deck": deck, "stake": stake}
+        if seed is not None:
+            params["seed"] = seed
+        return self._rpc("start", params)
+
+    def menu(self) -> dict:
+        return self._rpc("menu")
+
+    # --- Round & blind ---
+    def select(self) -> dict:
+        return self._rpc("select")
+
+    def skip(self) -> dict:
+        return self._rpc("skip")
+
+    def play(self, cards: list[int]) -> dict:
+        return self._rpc("play", {"cards": cards})
+
+    def discard(self, cards: list[int]) -> dict:
+        return self._rpc("discard", {"cards": cards})
+
+    def cash_out(self) -> dict:
+        return self._rpc("cash_out")
+
+    def next_round(self) -> dict:
+        return self._rpc("next_round")
+
+    # --- Shop & pack ---
+    def buy(self, *, card: int | None = None, voucher: int | None = None, pack: int | None = None) -> dict:
+        params = {k: v for k, v in {"card": card, "voucher": voucher, "pack": pack}.items() if v is not None}
+        return self._rpc("buy", params)
+
+    def sell(self, *, joker: int | None = None, consumable: int | None = None) -> dict:
+        params = {k: v for k, v in {"joker": joker, "consumable": consumable}.items() if v is not None}
+        return self._rpc("sell", params)
+
+    def reroll(self) -> dict:
+        return self._rpc("reroll")
+
+    def pack(self, *, card: int | None = None, targets: list[int] | None = None, skip: bool | None = None) -> dict:
+        params: dict = {}
+        if card is not None:
+            params["card"] = card
+        if targets is not None:
+            params["targets"] = targets
+        if skip is not None:
+            params["skip"] = skip
+        return self._rpc("pack", params)
+
+    def use(self, consumable: int, cards: list[int] | None = None) -> dict:
+        params: dict = {"consumable": consumable}
+        if cards is not None:
+            params["cards"] = cards
+        return self._rpc("use", params)

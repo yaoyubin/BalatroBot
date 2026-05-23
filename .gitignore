@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Project
+logs/
+.env
+
+# Editors
+.idea/
+.vscode/
+
+# Backup files (e.g. version.dll.bak)
+*.bak
+
+# OS
+Thumbs.db
+.DS_Store
