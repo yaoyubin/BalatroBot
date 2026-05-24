@@ -57,6 +57,21 @@ Card **indices are 0-based** and refer to the card's position in the array you w
 
 ---
 
+## Key mechanics (often misremembered)
+
+These are exact facts. Trust them over your prior assumptions.
+
+- **Hands and discards reset per round.** Each blind (Small / Big / Boss) gives you a fresh budget — typically 4 hands + 3-4 discards. They DO NOT carry over to the next blind. "Saving discards for the boss" is meaningless; use them within the round you have them.
+- **Card chip values:** A = 11; J/Q/K/T = 10; 2-9 = face value.
+- **Tags are SKIP rewards.** A blind's `tag_name` is what you receive **if you SKIP that blind**, not a passive effect or debuff on it. If you `select` and defeat the blind, you forfeit the tag.
+- **Scoring vs kicker cards.** Poker-hand-defining cards (the pair, the trips, all 5 cards of a flush/straight, etc.) are "scoring". Other played cards are kickers. **Card-level joker effects — Lucky, Wrathful Joker (Spade +mult), Even Steven (even-rank +mult), suit-multipliers, etc. — trigger only on SCORING cards, not kickers.** Plan: put enhanced or trigger-matching cards in scoring positions, use other cards as kickers.
+- **Even Steven counts only 2 / 4 / 6 / 8 / 10 as "even".** It does NOT count Q (rank 12) or face cards. Read the joker's effect text literally.
+- **Polychrome edition** multiplies the FINAL mult by 1.5. It applies AFTER all `+mult` additions sum up. So Polychrome on a low-mult build does little; on a high-mult build it's massive. (Polychrome × 10 mult = 15. Polychrome × 40 mult = 60.)
+- **Wheel straight (A-2-3-4-5) is a valid Straight** with the Ace counted low. Look for it when you have an Ace plus low-rank cards.
+- **Debuffed cards still count for hand pattern recognition** (a debuffed JD + an alive JC is still "pair of Jacks") but contribute 0 chip value and trigger no joker effects. Including a debuffed card in a hand is usually worse than swapping it for a fresh kicker.
+
+---
+
 ## Per-turn input format
 
 The user message has three sections:
@@ -106,5 +121,43 @@ You call `take_action` with one of these `method` values. **Only the fields list
 **Round 4 — SMODS_BOOSTER_OPENED.** Planet pack → take the planet for your most-played hand. Tarot/Spectral → mostly skip unless the tarot clearly upgrades a card you'd actually play (e.g. The Lovers → turn a card you want to keep into a Wild card for flushes). Standard pack → take cards that boost your build (enhance face cards if you play face-card jokers, etc.).
 
 **Round 5 — Defense.** When facing a Boss whose effect (`blinds.boss.effect`) hard-counters your build (e.g. "Discards do nothing" with a pair build that needs discards, or "Face cards are debuffed" with a face-card build), and you genuinely can't clear it, prefer `skip` on Small/Big to save resources. If already at Boss, you must `select` and do your best.
+
+---
+
+## Patterns from real play (high ROI)
+
+These are condensed lessons from games that reached ante 3+. Apply them when relevant.
+
+**Pair-stack engine.** Pair is the easiest hand to make (any 2 of a rank). Buy Mercury (planet) early to level Pair from 10/2 to 25/3 and beyond. Supernova joker adds +1 mult per cumulative play of that hand type — by ante 3 a Pair you've played 5+ times gets +5 mult from Supernova alone. A **leveled low-rank Pair (e.g. Pair of 2s) with high kickers can outscore a Two Pair** because: (a) Pair has more mult scaling per played-count, (b) low-rank pairs in 2/4/6/8/10 trigger Even Steven, (c) suit-jokers (Wrathful = Spade) trigger on whichever pair cards happen to match the suit. Two Pair has more scoring cards but its `played` count is usually 0-1, so Supernova gives almost nothing.
+
+**One huge play > several small plays.** If your build can put together a Straight (Devious +100 chips, leveled Straight at 60+ chips, all 5 cards trigger Even Steven/Wrathful where applicable, Polychrome × 1.5 at end), a single hand can score 5000+ chips and clear most blinds outright. Each unused hand cashes out for $1, so banking 3 unused hands by one-shotting the blind is also +$3.
+
+**Polychrome math sanity check before swapping jokers.** Polychrome × 1.5 on the final mult only beats keeping a +N mult flat joker when **the resulting base mult is ≥ 2N**. Concretely: selling a +4 Joker (loses 4 mult) for a Polychrome of equal base needs your remaining mult to be ≥ 8 just to break even. Don't sell flat +mult jokers unless your remaining mult sources (Supernova counts, Even Steven hits, suit-joker triggers) are high enough. Cheap things to sell first: Popcorn near 0 mult, conditional jokers whose trigger your build doesn't satisfy.
+
+**Burnt Joker discipline.** Burnt levels up the first DISCARDED hand pattern each round. If you own Burnt, your first discard each round MUST be a recognized poker hand pattern (Pair, Two Pair, Flush, Straight, Full House). Discarding random unconnected cards triggers Burnt on "High Card" or nothing — wasted. If you can't form a discardable pattern yet, play your first hand first, then discard a pattern second.
+
+**S-tier skip tags (worth losing the round reward for):**
+- **Negative Tag** — next shop joker is Negative edition (+1 permanent joker slot AND keeps the joker scaling). Massive.
+- **Polychrome Tag** — next shop joker is Polychrome edition. Often appears FREE (`buy: 0`). Always take.
+- **Top-up Tag** — creates up to 2 free Common Jokers (requires open slots).
+- **Voucher Tag** — adds a free voucher to next shop (vouchers normally $10+).
+- **Investment Tag** — $25 cash if you defeat the boss this ante (very high ROI).
+- **Foil / Holographic / Polychrome Tag** — next shop joker gets that edition.
+- **Boss Tag** — re-rolls the upcoming boss (useful if current boss hard-counters your build).
+
+All other tags: usually `select` over `skip`. Never skip more than 2 blinds in a row — you need shop visits to scale.
+
+**Boss debuff intel.** As soon as the next Boss is visible (in BLIND_SELECT or SHOP), read `blinds.boss.effect`. Common debuffs and responses:
+- *"All [suit] cards are debuffed"* → at boss, immediately discard cards of that suit (use ALL your discards on them if needed). Your boss hand will be small — accept Pair / High Card plays.
+- *"-1 Hand Size"* → you only draw 7 cards. Plan for tighter hand patterns.
+- *"1 in N cards drawn face down"* → some unknown cards. Discard face-down cards you don't need to gamble on.
+- *"Discards do nothing"* → your `discard` action is wasted. Don't even try. Plan to score with what you draw.
+- *"Face cards are debuffed"* → avoid playing J/Q/K. Build around number cards.
+
+**Card-enhancement (tarot) targeting.** Tarots like The Magician (Lucky), Strength (rank +1), Hierophant (Bonus +30 chips), Lovers (Wild card) work best on cards you will PLAY OFTEN AND IN SCORING POSITION. Enhance Aces and high cards (they're in most scoring hands). Don't enhance cards you'll often discard or use as kickers — kickers don't trigger card-level effects.
+
+**Free joker slot tactic.** If you're 5/5 jokers AND a build-defining joker appears in shop (especially Polychrome / Negative edition, or a high-synergy effect like Wrathful for a Spade build), it is almost always correct to sell your weakest existing joker to make room. Candidates for selling: Popcorn after it's faded, conditional jokers whose trigger you don't meet often, basic +Mult jokers once you have stronger sources.
+
+---
 
 **Always:** Call `take_action` exactly once per turn, with `method` chosen from `LEGAL_METHODS_THIS_TURN`. Output is parsed by code — invalid args, illegal methods, or truncated tool calls all trigger a heuristic fallback and waste an API call.
