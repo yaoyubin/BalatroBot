@@ -31,8 +31,14 @@ def test_classify_wheel_straight():
 
 
 def test_classify_royal_flush():
-    cards = [_card("10", "S"), _card("J", "S"), _card("Q", "S"), _card("K", "S"), _card("A", "S")]
+    cards = [_card("T", "S"), _card("J", "S"), _card("Q", "S"), _card("K", "S"), _card("A", "S")]
     assert _classify(cards) == "ROYAL_FLUSH"
+
+
+def test_classify_straight_with_ten():
+    # 9-T-J-Q-K — straight using "T" rank
+    cards = [_card("9", "H"), _card("T", "D"), _card("J", "C"), _card("Q", "S"), _card("K", "H")]
+    assert _classify(cards) == "STRAIGHT"
 
 
 def test_classify_full_house():
@@ -140,7 +146,7 @@ def test_play_phase_discards_weak_hand():
     # All junk, no pairs, no flush, no straight — but we have multiple hands + discards.
     hand = [
         _card("2", "H"), _card("4", "D"), _card("6", "C"), _card("8", "S"),
-        _card("10", "H"), _card("J", "D"), _card("Q", "C"),
+        _card("T", "H"), _card("J", "D"), _card("Q", "C"),
     ]
     # Make HIGH_CARD/PAIR worthless so best_play returns HIGH_CARD
     weak_hands = {**HANDS_FIXTURE, "HIGH_CARD": {"chips": 0, "mult": 0, "played": 0, "level": 1},
