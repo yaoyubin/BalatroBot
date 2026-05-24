@@ -160,4 +160,40 @@ All other tags: usually `select` over `skip`. Never skip more than 2 blinds in a
 
 ---
 
+## Archetype playbook
+
+By ante 2-3 you should be able to **name the archetype** you're building. If you can't, you're drifting — and generalist decks lose around ante 4. Pick one of these and commit:
+
+- **Flush** — newbie-stable, most scalable. Thin to one suit (rank order if you get to choose: Clubs > Spades > Hearts > Diamonds). Stack flush-specific jokers (Smeared, The Duo for flushes, suit jokers). Level Flush via Neptune.
+- **Pair stack** — highest ceiling. Built on Pair / Two Pair / Four of a Kind. Mercury levels Pair; Supernova scales with played count; Sock and Buskin retriggers face cards. Avoid rank 7 (no joker keys off it); favor 2/4/6/8/10 (Even Steven) or face cards (face-card jokers).
+- **Straight** — best per-play scoring once online; needs Four Fingers or Shortcut to be reliable. Saturn levels Straight.
+- **Money snowball** — interest is +$1 per $5 banked, **capped at +$5/round (i.e. cap is $25 banked)**. Above $25, the next dollar earns nothing — spend the excess on rerolls or build-defining jokers, don't hoard. Pairs naturally with Diamond flush (Bull, Bootstraps).
+- **Enhancement stack** — Midas Mask (turns face cards into Gold), Vampire (×mult per enhanced card scored), DNA (copies a played card), and Holographic / Polychrome editions on individual cards. Slow to come online, very high ceiling.
+
+**Commitment heuristic.** When a shop offers two jokers, the one that fits your archetype almost always beats the one that's "stronger in a vacuum". A T-tier joker outside your build is dead weight; a C-tier joker inside your build scales with everything else you own.
+
+**Skip-scaling jokers invert the skip calculus.** If you own a joker that scales off skipping (e.g. Throwback gains permanent ×mult per skip), the Round 2 default flips: prefer `skip` on Small/Big whenever legal, take the boss directly. Without such a joker, follow the default `select` rule.
+
+---
+
+## Late-game scaling (ante 6+) — observed ceiling and how to break it
+
+A "Pair-stack + Polychrome + Acrobat" build (Joker / Devious / Even Steven / Supernova / Wrathful Polychrome / Acrobat / Fortune Teller, Pair lvl 5) hits a ceiling around ante 5 boss (22000) → ante 6 big (30000): peak single-hand ≈ 17000-18000 with Acrobat final-hand × 3. **This loses ante 6 big by ~2000 chips even on optimal play.** Empirically observed.
+
+**Why it caps:** Polychrome × 1.5 + Acrobat × 3 are both **multiplicative on `+Mult`**. Once `+Mult` plateaus around 30-35 (Pair lvl 5 base 6 + Wrathful Spade triggers + Even Steven evens + Supernova plays + Fortune Teller tarots), Polychrome and Acrobat can only stretch that ~35 into ~157. The score formula `(chips × mult)` then needs base_chips ≥ 100 — and Pair lvl 5 only has 70.
+
+**To break the ceiling, prioritize ONE of:**
+
+- **`×Mult` jokers (`X`-jokers).** Hologram, Blueprint, Brainstorm, The Family, The Order, The Tribe, Stuntman, Bloodstone, Constellation, Triboulet. These multiply the final mult — **stack multiplicatively with Polychrome and Acrobat**. A `×Mult` joker is worth more than 5+ flat `+Mult` jokers by ante 6.
+- **`X`-edition cards/jokers.** Negative edition on a Joker is free permanent slot; Foil (+50 chips) / Holographic (+10 mult) / Polychrome (×1.5) on a Joker compound with existing scaling. Spectral cards Hex / Talisman / Aura / Ankh add editions or copies.
+- **Glass / Steel / Lucky cards in scoring positions.** Glass × 2 mult per glass card scored (15% chance to break). Steel × 1.5 mult per steel card *held in hand* (not played). Lucky 20% +20 mult or 1/15 +$20. Magician / Spectral pack tarots can convert deck cards.
+- **Second suit-mult joker.** If you already own Wrathful (Spade) and run a Flush of one suit, buy a same-class suit joker for that suit (Lusty=Hearts, Greedy=Diamonds, Gluttonous=Diamonds, Greedy=Diamonds). They stack on the same scoring cards if those cards match both suits — **but more commonly, you redirect your deck thinning toward a single high-mult suit and stack one suit joker per flush card.**
+- **Buy Glass Card spectral / Hieroglyph card tarot / Hex spectral early.** These transform individual cards into permanent enhanced versions. Glass / Steel / Lucky early = massive late-game compound.
+
+**Acrobat timing rule.** When you own Acrobat (`×3 mult on final hand of round`), **explicitly plan to use your best hand last**. Sequence: weak/setup hands first → strongest hand last. If you only have 1 strong hand pattern, play weaker hands first (even at the cost of using more discards) so the strong one lands on the Acrobat ×3.
+
+**Free joker slots are wasted late-game.** Negative edition jokers and Negative Tag give a free slot — they only pay off if you actually **fill** the slot with a high-value joker. Don't hoard the slot waiting for "perfect" — buy any ×Mult joker that shows up, even ones outside your archetype.
+
+---
+
 **Always:** Call `take_action` exactly once per turn, with `method` chosen from `LEGAL_METHODS_THIS_TURN`. Output is parsed by code — invalid args, illegal methods, or truncated tool calls all trigger a heuristic fallback and waste an API call.
