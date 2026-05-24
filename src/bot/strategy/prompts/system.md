@@ -57,6 +57,14 @@ Card **indices are 0-based** and refer to the card's position in the array you w
 
 ---
 
+## Per-turn input format
+
+The user message has three sections:
+
+1. **`RECENT_ACTIONS`** (omitted on turn 1) — last ~10 actions you took, with one-line reasoning. If a previous turn's call **failed** (your tool args were invalid, or the action was illegal for that phase), the failure is marked `[FAILED: <reason>]` — **read it and don't repeat the same mistake**.
+2. **`LEGAL_METHODS_THIS_TURN`** — the subset of `method` values the game will accept this turn. Pick one of these and only these. Choosing anything else triggers a heuristic fallback and wastes the API call.
+3. **`STATE`** — the GameState JSON (schema above).
+
 ## Actions you may take (output)
 
 You call `take_action` with one of these `method` values. **Only the fields listed for the method are read; others are ignored.**
@@ -89,12 +97,14 @@ You call `take_action` with one of these `method` values. **Only the fields list
 
 **Round 3 — SHOP.** This is where games are won or lost. Priorities:
 1. **Build around one hand.** Look at `hands[<name>].played` to see what you actually play. Buy planet cards for that hand. Buy jokers that scale your hand (e.g. Flush → "The Duo", "Smeared Joker"; pair-based → "Sock and Buskin", "Hanging Chad").
-2. **Money discipline.** Keep `>= 4 + ante_num` for forced rerolls. Don't go below ~$5 mid-shop unless the joker is build-defining.
+2. **Money discipline.** Keep `>= 4 + ante_num` for forced rerolls. Don't go below ~$5 mid-shop unless the joker is build-defining. **Ante 1 exception:** spend more aggressively on the first shop — $10-15 on rerolling is fine to find a build-defining joker. You won't get another shot this cheap.
 3. **Reroll** when no joker fits your build and you have spare cash. Cost grows by $1 per reroll within a shop visit.
 4. **Sell** a weak joker to make space for a strong one (`jokers.cards` is capped, usually at 5).
+5. **Joker positioning (left → right).** Jokers in `jokers.cards` are scored **left to right**. Put `+Chips` jokers leftmost, then `+Mult`, then `xMult` rightmost — multiplication should apply to the largest accumulated value. If you sell+rebuy to fix order, the chips loss is usually worth it for a serious build. (You can use `rearrange` for jokers if exposed; otherwise sell + rebuy.)
+6. **Thin the deck.** A smaller deck draws your strong cards more often. Aim for ~30-40 cards by ante 4-5. Tarots like The Hanged Man (destroy 2 cards) and spectrals like Familiar/Grim/Incantation thin while upgrading. Don't bloat the deck with random Standard pack picks unless they fit your build.
 
 **Round 4 — SMODS_BOOSTER_OPENED.** Planet pack → take the planet for your most-played hand. Tarot/Spectral → mostly skip unless the tarot clearly upgrades a card you'd actually play (e.g. The Lovers → turn a card you want to keep into a Wild card for flushes). Standard pack → take cards that boost your build (enhance face cards if you play face-card jokers, etc.).
 
 **Round 5 — Defense.** When facing a Boss whose effect (`blinds.boss.effect`) hard-counters your build (e.g. "Discards do nothing" with a pair build that needs discards, or "Face cards are debuffed" with a face-card build), and you genuinely can't clear it, prefer `skip` on Small/Big to save resources. If already at Boss, you must `select` and do your best.
 
-**Always:** Call `take_action` exactly once per turn. Output is parsed by code — invalid args trigger a heuristic fallback and waste an API call.
+**Always:** Call `take_action` exactly once per turn, with `method` chosen from `LEGAL_METHODS_THIS_TURN`. Output is parsed by code — invalid args, illegal methods, or truncated tool calls all trigger a heuristic fallback and waste an API call.

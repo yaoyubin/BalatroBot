@@ -52,6 +52,17 @@ _ACTION_METHODS = [
     "pack", "use",
 ]
 
+# Which methods are legal in each phase. Emitted in the user message so the model
+# can self-steer to legal choices — strict tool enum is kept universal so the
+# system+tools cache prefix never invalidates between phases.
+_LEGAL_BY_PHASE: dict[str, tuple[str, ...]] = {
+    "BLIND_SELECT":         ("select", "skip"),
+    "SELECTING_HAND":       ("play", "discard", "use"),
+    "ROUND_EVAL":           ("cash_out",),
+    "SHOP":                 ("buy", "sell", "reroll", "next_round", "use"),
+    "SMODS_BOOSTER_OPENED": ("pack",),
+}
+
 # Single tool: model fills the relevant fields per method; we map flat -> RPC params.
 # Using nullable types + all-required fields keeps strict mode happy.
 _TOOL = {
@@ -104,6 +115,32 @@ def _serialize_state(state: dict) -> str:
     }
     trimmed = {k: v for k, v in state.items() if k in keep_top and v not in (None, [], {})}
     return json.dumps(trimmed, separators=(",", ":"), sort_keys=True)
+
+
+def _build_user_message(state: dict, history: list[dict]) -> str:
+    """Assemble the per-turn user message: memory → legal methods → state JSON.
+
+    Memory and the legal-methods hint live in the volatile user message — they don't
+    touch the cached system+tools prefix, so cache hit rate stays at ~100%.
+    """
+    phase = state.get("state", "?")
+    legal = _LEGAL_BY_PHASE.get(phase, _ACTION_METHODS)
+
+    parts: list[str] = []
+    if history:
+        lines = ["RECENT_ACTIONS (oldest first):"]
+        for h in history:
+            err = f"  [FAILED: {h['error']}]" if h.get("error") else ""
+            reason = (h.get("reasoning") or "").strip()
+            if len(reason) > 80:
+                reason = reason[:80] + "..."
+            lines.append(f"  - {h['phase']}: {h['method']}  // {reason}{err}")
+        parts.append("\n".join(lines))
+
+    parts.append(f"LEGAL_METHODS_THIS_TURN: {list(legal)}")
+    parts.append("STATE:")
+    parts.append(_serialize_state(state))
+    return "\n".join(parts)
 
 
 def _tool_args_to_action(args: dict) -> Action:
@@ -195,10 +232,13 @@ class LLMStrategy:
 
     def __init__(self, client: anthropic.Anthropic | None = None,
                  fallback: Any | None = None,
-                 max_tokens: int = 2048) -> None:
+                 max_tokens: int = 2048,
+                 history_size: int = 10) -> None:
         # max_tokens=2048: gives headroom for the model's pre-tool reasoning text
         # plus the full tool_use JSON. We saw 512 truncate the tool_use mid-emission
         # on real runs, producing {"method": "play"} with no `cards` -> bad_args.
+        # history_size=10: balatrollm's choice — long enough to maintain build coherence
+        # across a SHOP visit, short enough to keep user-message tokens bounded.
         # `client=None` triggers default construction which reads ANTHROPIC_API_KEY from env.
         # Raise a clearer error if the key is missing, so users aren't confused by SDK internals.
         if client is None and not os.environ.get("ANTHROPIC_API_KEY"):
@@ -209,10 +249,20 @@ class LLMStrategy:
         self.client = client or anthropic.Anthropic()
         self.fallback = fallback or HeuristicStrategy()
         self.max_tokens = max_tokens
+        self.history_size = history_size
+        self._history: list[dict] = []
+
+    def _record(self, phase: str, method: str, reasoning: str | None, error: str | None) -> None:
+        self._history.append({
+            "phase": phase, "method": method,
+            "reasoning": reasoning or "", "error": error,
+        })
+        if len(self._history) > self.history_size:
+            self._history = self._history[-self.history_size:]
 
     def decide(self, state: dict) -> Action:
         phase = state.get("state", "?")
-        user_msg = _serialize_state(state)
+        user_msg = _build_user_message(state, self._history)
 
         try:
             response = self.client.messages.create(
@@ -242,7 +292,15 @@ class LLMStrategy:
         except (ValueError, TypeError, KeyError) as e:
             return self._fallback(state, phase, response.usage, "bad_args", f"{e}; args={args}")
 
+        # Reject illegal-for-phase methods at this layer too — if the model picks
+        # `play` during SHOP, fall back rather than dispatch a guaranteed-bad RPC.
+        legal = _LEGAL_BY_PHASE.get(phase)
+        if legal is not None and action.method not in legal:
+            return self._fallback(state, phase, response.usage, "illegal_method",
+                                  f"{action.method} not in {legal} for phase {phase}")
+
         _log_cost(phase, response.usage, action.method, reason=None)
+        self._record(phase, action.method, args.get("reasoning"), error=None)
         return action
 
     def _fallback(self, state: dict, phase: str,
@@ -251,4 +309,9 @@ class LLMStrategy:
         logger.warning("LLM strategy fallback (%s): %s", reason, detail)
         action = self.fallback.decide(state)
         _log_cost(phase, usage, action.method, reason=reason)
+        # Record the FAILURE in history so the next turn's LLM call sees what
+        # went wrong and can self-correct. This is balatrollm's trick — without
+        # it the model keeps making the same bad call.
+        self._record(phase, action.method, reasoning=f"(fallback after {reason})",
+                     error=f"{reason}: {detail[:120]}")
         return action

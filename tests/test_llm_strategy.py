@@ -16,7 +16,7 @@ import pytest
 import anthropic
 
 from bot.strategy.base import Action
-from bot.strategy.llm import LLMStrategy, _tool_args_to_action
+from bot.strategy.llm import LLMStrategy, _build_user_message, _tool_args_to_action
 
 
 # --- _tool_args_to_action ---
@@ -124,3 +124,88 @@ def test_happy_path_returns_llm_action(tmp_path, monkeypatch):
     action = s.decide(_stub_state())
     assert action.method == "cash_out"
     assert action.params == {}
+
+
+# --- per-phase legal-method gating ---
+
+def test_illegal_method_for_phase_falls_back(tmp_path, monkeypatch):
+    """Model picks `play` while in SHOP → fallback (would otherwise crash the RPC)."""
+    monkeypatch.chdir(tmp_path)
+    bad_tool = SimpleNamespace(
+        type="tool_use", name="take_action",
+        input={"method": "play", "reasoning": "wrong phase", "cards": [0, 1, 2, 3, 4]},
+    )
+    client = _mock_client(content=[bad_tool])
+    s = LLMStrategy(client=client)
+    shop_state = {
+        "state": "SHOP", "ante_num": 1, "money": 3,
+        "shop": {"cards": [{"set": "JOKER", "cost": {"buy": 5, "sell": 2}}]},
+    }
+    action = s.decide(shop_state)
+    # Heuristic for SHOP with $3 money and ante 1 returns next_round (broke).
+    assert action.method == "next_round"
+
+
+# --- user message structure ---
+
+def test_user_message_includes_legal_methods_and_state():
+    state = {"state": "SELECTING_HAND", "round": {"hands_left": 4}, "hand": {"cards": []}}
+    msg = _build_user_message(state, history=[])
+    assert "LEGAL_METHODS_THIS_TURN" in msg
+    assert "'play'" in msg and "'discard'" in msg
+    assert "'select'" not in msg  # not legal in SELECTING_HAND
+    assert "STATE:" in msg
+    assert "RECENT_ACTIONS" not in msg  # empty history
+
+
+def test_user_message_includes_history_when_present():
+    state = {"state": "ROUND_EVAL"}
+    history = [
+        {"phase": "BLIND_SELECT", "method": "select", "reasoning": "default", "error": None},
+        {"phase": "SELECTING_HAND", "method": "play", "reasoning": "flush",   "error": None},
+    ]
+    msg = _build_user_message(state, history=history)
+    assert "RECENT_ACTIONS" in msg
+    assert "BLIND_SELECT: select" in msg
+    assert "SELECTING_HAND: play" in msg
+
+
+def test_user_message_marks_failed_history_entries():
+    """Failed turns must be tagged so the model self-corrects."""
+    state = {"state": "SELECTING_HAND", "hand": {"cards": []}, "round": {"hands_left": 1}}
+    history = [{
+        "phase": "SELECTING_HAND", "method": "play",
+        "reasoning": "(fallback after bad_args)",
+        "error": "bad_args: play requires non-empty cards[]",
+    }]
+    msg = _build_user_message(state, history=history)
+    assert "[FAILED: bad_args" in msg
+
+
+# --- history ring buffer ---
+
+def test_history_ring_buffer_caps_at_history_size(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    good_tool = SimpleNamespace(
+        type="tool_use", name="take_action",
+        input={"method": "cash_out", "reasoning": "x"},
+    )
+    client = _mock_client(content=[good_tool])
+    s = LLMStrategy(client=client, history_size=3)
+    for _ in range(5):
+        s.decide(_stub_state())
+    assert len(s._history) == 3
+
+
+def test_history_records_fallback_with_error(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    # Bad args → fallback. History should remember the failure.
+    bad_tool = SimpleNamespace(
+        type="tool_use", name="take_action", input={"method": "play"},
+    )
+    client = _mock_client(content=[bad_tool])
+    s = LLMStrategy(client=client)
+    s.decide(_stub_state())
+    assert len(s._history) == 1
+    assert s._history[0]["error"] is not None
+    assert "bad_args" in s._history[0]["error"]
