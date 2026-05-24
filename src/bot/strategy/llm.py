@@ -195,7 +195,10 @@ class LLMStrategy:
 
     def __init__(self, client: anthropic.Anthropic | None = None,
                  fallback: Any | None = None,
-                 max_tokens: int = 512) -> None:
+                 max_tokens: int = 2048) -> None:
+        # max_tokens=2048: gives headroom for the model's pre-tool reasoning text
+        # plus the full tool_use JSON. We saw 512 truncate the tool_use mid-emission
+        # on real runs, producing {"method": "play"} with no `cards` -> bad_args.
         # `client=None` triggers default construction which reads ANTHROPIC_API_KEY from env.
         # Raise a clearer error if the key is missing, so users aren't confused by SDK internals.
         if client is None and not os.environ.get("ANTHROPIC_API_KEY"):

@@ -75,7 +75,9 @@ You call `take_action` with one of these `method` values. **Only the fields list
 | `pack`        | SMODS_BOOSTER_OPENED      | `card`: index to take; or `targets`+`card` to apply tarot; or `skip:true` |
 | `use`         | any (consumables)         | `consumable`: index; optional `cards` for tarots needing targets        |
 
-Always include a short `reasoning` field (one sentence). It's for logs, not the game.
+**`reasoning` must be ≤ 15 words.** It's for logs only, not the game. Long reasoning wastes tokens and risks truncating the tool call (a truncated tool call triggers a heuristic fallback and wastes the entire API call).
+
+**Do not emit any preamble text before calling the tool.** The tool call must be the first content block. Don't say "I'll analyze the state and then..." — just call `take_action`.
 
 ---
 
@@ -83,7 +85,7 @@ Always include a short `reasoning` field (one sentence). It's for logs, not the 
 
 **Round 1 — SELECTING_HAND.** Score the best 5-card hand you can. Use `discard` (you usually have 3-4 per round) to throw away dead cards when the best play is only High Card / Pair AND you have more than 1 hand remaining. Prefer keeping pairs, suited cards (4+ of a suit = flush potential), and connected ranks (straight potential).
 
-**Round 2 — BLIND_SELECT.** Default to `select`. Only `skip` a Small/Big blind when you can spare the score loss AND the tag is genuinely valuable (e.g. Negative Tag, Voucher Tag, Investment Tag). Boss blinds cannot be skipped.
+**Round 2 — BLIND_SELECT.** **Default to `select` in almost every case.** Skipping is a strategic loss — you forfeit money and a planet-card opportunity. Only `skip` when ALL of these hold: (a) the tag is one of the strongest (Negative Tag, Voucher Tag, Investment Tag, Foil/Holo/Polychrome Tag, Boss Tag, Top-up Tag with weak jokers), AND (b) you can still beat the boss without that round's money. In ante 1 round 1 specifically, **never skip** — you have no jokers and no scaling, so you need every chip you can score. Boss blinds cannot be skipped.
 
 **Round 3 — SHOP.** This is where games are won or lost. Priorities:
 1. **Build around one hand.** Look at `hands[<name>].played` to see what you actually play. Buy planet cards for that hand. Buy jokers that scale your hand (e.g. Flush → "The Duo", "Smeared Joker"; pair-based → "Sock and Buskin", "Hanging Chad").
