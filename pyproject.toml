@@ -5,6 +5,8 @@ description = "Python bot that plays Balatro via the coder/balatrobot JSON-RPC A
 requires-python = ">=3.10"
 dependencies = [
     "requests>=2.31",
+    "anthropic>=0.92",
+    "python-dotenv>=1.0",
 ]
 
 [project.optional-dependencies]

@@ -9,7 +9,8 @@ A Python bot that plays Balatro via the [coder/balatrobot](https://github.com/co
 .\scripts\serve.ps1
 
 # 2. In another terminal, run the bot
-uv run python -m scripts.play
+uv run python -m scripts.play                        # heuristic (default, free)
+uv run python -m scripts.play --strategy llm         # Claude Sonnet 4.6 (needs API key)
 ```
 
 > If `.\scripts\serve.ps1` errors with "execution policy", run
@@ -37,9 +38,17 @@ setx BALATROBOT_BALATRO_PATH "E:\Games\steamapps\common\Balatro"   # your path h
 
 ## Strategy layers
 
-1. **Heuristic** (`src/bot/strategy/heuristic.py`) — rule-based, fast, deterministic
-2. **LLM** (planned) — Claude-driven, parsed via structured output, with heuristic fallback
-3. **Hybrid** (planned) — heuristic for routine play, LLM for high-leverage decisions (jokers, vouchers, boss blinds)
+1. **Heuristic** (`src/bot/strategy/heuristic.py`) — rule-based, fast, deterministic, free.
+2. **LLM** (`src/bot/strategy/llm.py`) — `claude-sonnet-4-6` via Anthropic SDK. Strict tool use forces a valid action every turn; any failure (API error, malformed args, illegal action) silently falls back to the heuristic so a game never crashes. Frozen system prompt is cached, so token cost per turn after the first call is dominated by the state JSON (~0.1× input pricing on cached portion).
+3. **Hybrid** (planned) — heuristic for routine play, LLM for high-leverage decisions (jokers, vouchers, boss blinds).
+
+### LLM setup
+
+1. Copy `.env.example` → `.env`
+2. Put your key in: `ANTHROPIC_API_KEY=sk-ant-...`
+3. `.env` is gitignored. The strategy reads it on import via `python-dotenv`.
+
+Each LLM call is logged to `logs/cost.jsonl` with token counts and an estimated USD cost. Fallbacks are logged with `fallback_reason`.
 
 See `~/.claude/plans/balatro-play-bot-bot-https-github-com-c-optimized-clock.md` for the full plan.
 

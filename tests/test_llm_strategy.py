@@ -1,0 +1,126 @@
+"""Tests for the LLM strategy's pure logic — no live API calls.
+
+We test:
+- _tool_args_to_action: every method shape parses correctly, and bad shapes raise.
+- LLMStrategy.decide: falls back to heuristic on API error, missing tool_use, or bad args.
+
+The Anthropic client is mocked end-to-end so these run offline and in CI.
+"""
+from __future__ import annotations
+
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+
+import anthropic
+
+from bot.strategy.base import Action
+from bot.strategy.llm import LLMStrategy, _tool_args_to_action
+
+
+# --- _tool_args_to_action ---
+
+@pytest.mark.parametrize("args, expected", [
+    ({"method": "play",       "cards": [0, 1, 2, 3, 4]},                     Action("play",       {"cards": [0, 1, 2, 3, 4]})),
+    ({"method": "discard",    "cards": [0, 3]},                              Action("discard",    {"cards": [0, 3]})),
+    ({"method": "select"},                                                   Action("select")),
+    ({"method": "skip"},                                                     Action("skip")),
+    ({"method": "cash_out"},                                                 Action("cash_out")),
+    ({"method": "next_round"},                                               Action("next_round")),
+    ({"method": "reroll"},                                                   Action("reroll")),
+    ({"method": "buy",        "card": 2},                                    Action("buy",        {"card": 2})),
+    ({"method": "buy",        "voucher": 0},                                 Action("buy",        {"voucher": 0})),
+    ({"method": "buy",        "pack": 1},                                    Action("buy",        {"pack": 1})),
+    ({"method": "sell",       "joker": 3},                                   Action("sell",       {"joker": 3})),
+    ({"method": "sell",       "consumable": 0},                              Action("sell",       {"consumable": 0})),
+    ({"method": "pack",       "skip": True},                                 Action("pack",       {"skip": True})),
+    ({"method": "pack",       "card": 0},                                    Action("pack",       {"card": 0})),
+    ({"method": "pack",       "card": 0, "targets": [1, 2]},                 Action("pack",       {"card": 0, "targets": [1, 2]})),
+    ({"method": "use",        "consumable": 1},                              Action("use",        {"consumable": 1})),
+    ({"method": "use",        "consumable": 1, "cards": [0]},                Action("use",        {"consumable": 1, "cards": [0]})),
+])
+def test_parses_every_method_shape(args, expected):
+    got = _tool_args_to_action(args)
+    assert got.method == expected.method
+    assert got.params == expected.params
+
+
+@pytest.mark.parametrize("args, msg", [
+    ({"method": "lalala"},                          "unknown method"),
+    ({"method": "play"},                            "non-empty cards"),
+    ({"method": "play", "cards": []},               "non-empty cards"),
+    ({"method": "buy"},                             "buy requires"),
+    ({"method": "sell"},                            "sell requires"),
+    ({"method": "pack"},                            "pack requires"),
+    ({"method": "use"},                             "use requires"),
+])
+def test_rejects_bad_shapes(args, msg):
+    with pytest.raises(ValueError, match=msg):
+        _tool_args_to_action(args)
+
+
+# --- LLMStrategy.decide fallback paths ---
+
+def _stub_state() -> dict:
+    return {
+        "state": "ROUND_EVAL",  # heuristic returns Action("cash_out") here — easy to assert
+        "ante_num": 1, "round_num": 1, "money": 4,
+        "round": {"hands_left": 4, "discards_left": 4, "chips": 0},
+    }
+
+
+def _mock_client(*, content=None, exc=None) -> MagicMock:
+    client = MagicMock(spec=anthropic.Anthropic)
+    client.messages = MagicMock()
+    if exc is not None:
+        client.messages.create.side_effect = exc
+    else:
+        client.messages.create.return_value = SimpleNamespace(
+            content=content or [],
+            stop_reason="end_turn",
+            usage=SimpleNamespace(
+                input_tokens=10, output_tokens=5,
+                cache_creation_input_tokens=0, cache_read_input_tokens=0,
+            ),
+        )
+    return client
+
+
+def test_fallback_on_api_connection_error(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    client = _mock_client(exc=anthropic.APIConnectionError(request=MagicMock()))
+    s = LLMStrategy(client=client)
+    action = s.decide(_stub_state())
+    assert action.method == "cash_out"  # heuristic's ROUND_EVAL answer
+
+
+def test_fallback_on_missing_tool_use(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    # Response with no tool_use block → fallback
+    client = _mock_client(content=[SimpleNamespace(type="text", text="I refuse")])
+    s = LLMStrategy(client=client)
+    action = s.decide(_stub_state())
+    assert action.method == "cash_out"
+
+
+def test_fallback_on_bad_tool_args(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    bad_tool = SimpleNamespace(type="tool_use", name="take_action", input={"method": "play"})
+    client = _mock_client(content=[bad_tool])
+    s = LLMStrategy(client=client)
+    action = s.decide(_stub_state())
+    assert action.method == "cash_out"
+
+
+def test_happy_path_returns_llm_action(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    good_tool = SimpleNamespace(
+        type="tool_use", name="take_action",
+        input={"method": "cash_out", "reasoning": "round done"},
+    )
+    client = _mock_client(content=[good_tool])
+    s = LLMStrategy(client=client)
+    action = s.decide(_stub_state())
+    assert action.method == "cash_out"
+    assert action.params == {}
