@@ -158,6 +158,68 @@ def test_user_message_includes_legal_methods_and_state():
     assert "RECENT_ACTIONS" not in msg  # empty history
 
 
+def test_skip_hard_gated_in_ante_1_first_blind():
+    """Real-run observation: model violated `never skip ante 1` prompt rule.
+    Code now strips `skip` from LEGAL_METHODS until at least one blind defeated."""
+    state = {
+        "state": "BLIND_SELECT", "ante_num": 1, "round_num": 0,
+        "blinds": {
+            "small": {"status": "SELECT", "name": "Small Blind"},
+            "big":   {"status": "UPCOMING", "name": "Big Blind"},
+            "boss":  {"status": "UPCOMING", "name": "The Hook"},
+        },
+    }
+    msg = _build_user_message(state, history=[])
+    assert "'select'" in msg
+    assert "'skip'" not in msg
+
+
+def test_skip_allowed_after_first_blind_defeated():
+    state = {
+        "state": "BLIND_SELECT", "ante_num": 1, "round_num": 1,
+        "blinds": {
+            "small": {"status": "DEFEATED", "name": "Small Blind"},
+            "big":   {"status": "SELECT", "name": "Big Blind"},
+            "boss":  {"status": "UPCOMING", "name": "The Hook"},
+        },
+    }
+    msg = _build_user_message(state, history=[])
+    assert "'skip'" in msg
+
+
+def test_skip_allowed_in_ante_2_plus():
+    state = {
+        "state": "BLIND_SELECT", "ante_num": 2, "round_num": 4,
+        "blinds": {
+            "small": {"status": "SELECT", "name": "Small Blind"},
+            "big":   {"status": "UPCOMING", "name": "Big Blind"},
+            "boss":  {"status": "UPCOMING", "name": "The Hook"},
+        },
+    }
+    msg = _build_user_message(state, history=[])
+    assert "'skip'" in msg
+
+
+def test_llm_skip_in_ante_1_falls_back_to_heuristic():
+    """End-to-end: model picks skip in ante 1 round 0 → illegal_method → fallback returns select."""
+    bad_tool = SimpleNamespace(
+        type="tool_use", name="take_action",
+        input={"method": "skip", "reasoning": "tag hunting"},
+    )
+    client = _mock_client(content=[bad_tool])
+    s = LLMStrategy(client=client)
+    state = {
+        "state": "BLIND_SELECT", "ante_num": 1, "round_num": 0, "money": 4,
+        "blinds": {
+            "small": {"status": "SELECT", "name": "Small Blind"},
+            "big":   {"status": "UPCOMING", "name": "Big Blind"},
+            "boss":  {"status": "UPCOMING", "name": "The Hook"},
+        },
+    }
+    action = s.decide(state)
+    assert action.method == "select"  # heuristic default in BLIND_SELECT
+
+
 def test_user_message_includes_history_when_present():
     state = {"state": "ROUND_EVAL"}
     history = [
@@ -209,3 +271,22 @@ def test_history_records_fallback_with_error(tmp_path, monkeypatch):
     assert len(s._history) == 1
     assert s._history[0]["error"] is not None
     assert "bad_args" in s._history[0]["error"]
+
+
+def test_notify_dispatch_error_annotates_last_history_entry(tmp_path, monkeypatch):
+    """Runner reports game rejection (e.g. joker slots full) → strategy must remember it."""
+    monkeypatch.chdir(tmp_path)
+    good_tool = SimpleNamespace(
+        type="tool_use", name="take_action",
+        input={"method": "buy", "reasoning": "want this joker", "card": 0},
+    )
+    client = _mock_client(content=[good_tool])
+    s = LLMStrategy(client=client)
+    s.decide({"state": "SHOP", "ante_num": 1, "money": 20,
+              "shop": {"cards": [{"set": "JOKER", "cost": {"buy": 5}}]}})
+    # Simulate runner getting a -32001 from the game.
+    s.notify_dispatch_error(Action("buy", {"card": 0}),
+                            RuntimeError("joker slots are full. Current: 5, Limit: 5"))
+    assert s._history[-1]["error"] is not None
+    assert "game_rejected" in s._history[-1]["error"]
+    assert "joker slots are full" in s._history[-1]["error"]

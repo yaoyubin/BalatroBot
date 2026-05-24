@@ -10,7 +10,9 @@ from typing import Any
 import requests
 
 DEFAULT_URL = "http://127.0.0.1:12346"
-DEFAULT_TIMEOUT = 5.0
+# 30s: post-play / pack-open / cash-out animations occasionally exceed 5s.
+# RPC blocks until the game finishes its animation queue and returns the new state.
+DEFAULT_TIMEOUT = 30.0
 
 
 class RpcError(RuntimeError):

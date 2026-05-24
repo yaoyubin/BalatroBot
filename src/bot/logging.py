@@ -12,8 +12,11 @@ LOG_DIR = Path("logs")
 class GameLog:
     def __init__(self, seed: str):
         LOG_DIR.mkdir(exist_ok=True)
-        self.path = LOG_DIR / f"run-{seed}.jsonl"
-        self._fh = self.path.open("a", encoding="utf-8")
+        # Stamp by start time so re-running the same seed doesn't clobber/append to
+        # the prior trace. Format: run-<seed>-YYYYmmdd-HHMMSS.jsonl
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        self.path = LOG_DIR / f"run-{seed}-{stamp}.jsonl"
+        self._fh = self.path.open("w", encoding="utf-8")
 
     def record(self, phase: str, action: str, params: dict | None, summary: dict[str, Any]) -> None:
         entry = {

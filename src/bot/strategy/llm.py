@@ -27,7 +27,10 @@ from dotenv import load_dotenv
 from bot.strategy.base import Action
 from bot.strategy.heuristic import HeuristicStrategy
 
-load_dotenv()
+# override=True so .env always wins over any pre-existing env var. Default behavior
+# leaves an empty-string `ANTHROPIC_API_KEY` (set by some launch wrappers) in place
+# and causes a silent 401 instead of using the key the user put in .env.
+load_dotenv(override=True)
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +65,27 @@ _LEGAL_BY_PHASE: dict[str, tuple[str, ...]] = {
     "SHOP":                 ("buy", "sell", "reroll", "next_round", "use"),
     "SMODS_BOOSTER_OPENED": ("pack",),
 }
+
+
+def _legal_methods_for(state: dict) -> tuple[str, ...]:
+    """Phase legal methods, with situational hard guards.
+
+    The model has been observed ignoring soft "never skip ante 1 round 1" prompt
+    rules, so we strip `skip` at the code level when no blind has been beaten yet
+    (ante==1 AND no small/big has STATUS=DEFEATED). Money + scaling are at their
+    minimum and skipping forfeits the easiest round.
+    """
+    phase = state.get("state", "?")
+    methods = _LEGAL_BY_PHASE.get(phase, _ACTION_METHODS)
+    if phase == "BLIND_SELECT" and int(state.get("ante_num", 1)) == 1:
+        blinds = state.get("blinds") or {}
+        defeated = sum(
+            1 for b in (blinds.get("small"), blinds.get("big"))
+            if isinstance(b, dict) and b.get("status") == "DEFEATED"
+        )
+        if defeated == 0:
+            methods = tuple(m for m in methods if m != "skip")
+    return methods
 
 # Single tool: model fills the relevant fields per method; we map flat -> RPC params.
 # Using nullable types + all-required fields keeps strict mode happy.
@@ -124,7 +148,7 @@ def _build_user_message(state: dict, history: list[dict]) -> str:
     touch the cached system+tools prefix, so cache hit rate stays at ~100%.
     """
     phase = state.get("state", "?")
-    legal = _LEGAL_BY_PHASE.get(phase, _ACTION_METHODS)
+    legal = _legal_methods_for(state)
 
     parts: list[str] = []
     if history:
@@ -260,6 +284,24 @@ class LLMStrategy:
         if len(self._history) > self.history_size:
             self._history = self._history[-self.history_size:]
 
+    def notify_dispatch_error(self, action: Action, exc: Exception) -> None:
+        """Runner hook: the game rejected our last action. Push the rejection into
+        history so next turn's prompt shows it and the model can self-correct.
+        Without this, the model would re-emit the same buy/sell that the game
+        already refused (joker slots full, can't afford, etc.).
+        """
+        # The last history entry is the action we just tried. Annotate it with the
+        # rejection rather than appending a new entry (would push out useful context).
+        if self._history and self._history[-1]["method"] == action.method:
+            self._history[-1]["error"] = f"game_rejected: {exc}"
+        else:
+            self._history.append({
+                "phase": "(post-dispatch)", "method": action.method,
+                "reasoning": "(game rejected)", "error": f"game_rejected: {exc}",
+            })
+            if len(self._history) > self.history_size:
+                self._history = self._history[-self.history_size:]
+
     def decide(self, state: dict) -> Action:
         phase = state.get("state", "?")
         user_msg = _build_user_message(state, self._history)
@@ -293,9 +335,10 @@ class LLMStrategy:
             return self._fallback(state, phase, response.usage, "bad_args", f"{e}; args={args}")
 
         # Reject illegal-for-phase methods at this layer too — if the model picks
-        # `play` during SHOP, fall back rather than dispatch a guaranteed-bad RPC.
-        legal = _LEGAL_BY_PHASE.get(phase)
-        if legal is not None and action.method not in legal:
+        # `play` during SHOP (or `skip` at ante 1 round 0), fall back rather than
+        # dispatch a guaranteed-bad-or-harmful RPC.
+        legal = _legal_methods_for(state)
+        if action.method not in legal:
             return self._fallback(state, phase, response.usage, "illegal_method",
                                   f"{action.method} not in {legal} for phase {phase}")
 
