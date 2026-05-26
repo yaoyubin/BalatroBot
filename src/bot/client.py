@@ -76,6 +76,15 @@ class BalatroClient:
     def cash_out(self) -> dict:
         return self._rpc("cash_out")
 
+    def endless(self) -> dict:
+        """Dismiss the YOU WIN! overlay (Endless Mode button) after the ante-8 win.
+
+        Order after clearing the ante-8 boss: cash_out() -> endless() -> resume the
+        normal per-turn loop. Calling shop/pack RPCs while the win overlay is still
+        up (paused) desyncs and can hard-crash the game, so always endless() first.
+        """
+        return self._rpc("endless")
+
     def next_round(self) -> dict:
         return self._rpc("next_round")
 
@@ -106,3 +115,73 @@ class BalatroClient:
         if cards is not None:
             params["cards"] = cards
         return self._rpc("use", params)
+
+    # --- Rearrange ---
+    def rearrange_jokers(self, order: list[int]) -> dict:
+        """Reorder jokers. `order` is a permutation of 0..N-1 (new positions).
+        Free action in SHOP or SELECTING_HAND. Use this instead of sell+rebuy
+        when positioning Blueprint next to its xMult target.
+        """
+        return self._rpc("rearrange", {"jokers": order})
+
+    def rearrange_hand(self, order: list[int]) -> dict:
+        """Reorder hand cards. SELECTING_HAND or pack-opened only.
+        Matters for first-scored-card jokers (Hanging Chad, Sock and Buskin)
+        and for Glass-card placement on the first scoring slot."""
+        return self._rpc("rearrange", {"hand": order})
+
+    def rearrange_consumables(self, order: list[int]) -> dict:
+        return self._rpc("rearrange", {"consumables": order})
+
+    # --- Save / Load / Screenshot (debug aids) ---
+    def save(self, path: str) -> dict:
+        return self._rpc("save", {"path": path})
+
+    def load(self, path: str) -> dict:
+        return self._rpc("load", {"path": path})
+
+    def screenshot(self, path: str) -> dict:
+        return self._rpc("screenshot", {"path": path})
+
+    # --- Debug-only mutators (cheat endpoints; use for testing/repro) ---
+    def add_card(
+        self,
+        key: str,
+        *,
+        edition: str | None = None,
+        enhancement: str | None = None,
+        seal: str | None = None,
+        eternal: bool | None = None,
+        perishable: int | None = None,
+    ) -> dict:
+        """Inject a card by key (j_* joker, c_* consumable, v_* voucher, SUIT_RANK like H_A)."""
+        params: dict = {"key": key}
+        for k, v in {
+            "edition": edition,
+            "enhancement": enhancement,
+            "seal": seal,
+            "eternal": eternal,
+            "perishable": perishable,
+        }.items():
+            if v is not None:
+                params[k] = v
+        return self._rpc("add", params)
+
+    def set_state(
+        self,
+        *,
+        money: int | None = None,
+        chips: int | None = None,
+        ante: int | None = None,
+        round: int | None = None,  # noqa: A002 — matches API field
+        hands: int | None = None,
+        discards: int | None = None,
+    ) -> dict:
+        """Overwrite game-state values (cheat)."""
+        params = {
+            k: v for k, v in {
+                "money": money, "chips": chips, "ante": ante,
+                "round": round, "hands": hands, "discards": discards,
+            }.items() if v is not None
+        }
+        return self._rpc("set", params)

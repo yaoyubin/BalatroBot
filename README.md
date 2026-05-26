@@ -52,6 +52,14 @@ Each LLM call is logged to `logs/cost.jsonl` with token counts and an estimated 
 
 See `~/.claude/plans/balatro-play-bot-bot-https-github-com-c-optimized-clock.md` for the full plan.
 
+## Roadmap / TODO
+
+- **`scripts/score.py` — scoring estimator for the `balatro-play` skill** (the Claude-Code-as-player workflow in `.claude/skills/balatro-play`, distinct from the Python strategies above). Moves chip×mult estimation out of the model's "thinking" and into code: read the current `gamestate` (jokers/editions, `hand_levels`, money for Bootstraps, current Ramen value, boss effect) and print the predicted score per candidate hand type, so the player just checks "≥ target". Goal is to cut output tokens **and** improve accuracy.
+  - **Build it as a conservative lower-bound, not a precise engine.** Replicating Balatro's exact scoring pipeline is hard — live hand-math repeatedly mispredicts Photograph / Glass / held xMults. Discount uncertain multipliers to ~×0.6–0.7 of tooltip (see the calibration notes in `memory/project_balatrobot_mod_quirks.md`); only treat "≥ target on the discounted bound" as a safe one-shot. A precise-but-subtly-wrong calculator is *worse* than honest hand-math because it invites blind trust.
+  - Compute the reliable chain exactly: base hand level, card chips, flat additive mults (Bootstraps), reliable flat xMults (Polychrome, Ramen), Clever/Foil chips. Model boss effects (Flint halves base; suit/face debuffs zero those scoring cards; Cerulean Bell forced card). Note Flower Pot counts only *scoring* cards. Field paths: `modifier.edition`, `modifier.enhancement`, `state.debuff`, `state.highlight`.
+  - Keep the skill's ">10% observed-vs-predicted → stop and re-derive" calibration check; log actual-vs-predicted each play and fix the script when it drifts; use `save`/`load` to measure true scores. Ship the deterministic-chain version first, calibrate against one real run, then decide whether to expand.
+- **Hybrid strategy** (see Strategy layers above) — heuristic for routine play, LLM for high-leverage decisions (jokers, vouchers, boss blinds).
+
 ## Troubleshooting
 
 Logs live under `C:\Users\<you>\logs\<timestamp>\12346.log` (relative to wherever

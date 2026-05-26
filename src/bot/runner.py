@@ -6,10 +6,16 @@ import logging
 from bot.client import BalatroClient, RpcError
 from bot.logging import GameLog, state_summary
 from bot.strategy.base import Action, Strategy
+from bot.strategy.order import optimal_joker_order
 
 logger = logging.getLogger(__name__)
 
 _MAX_CONSECUTIVE_DISPATCH_ERRORS = 5
+
+# Actions that can change the joker lineup. After any of these, the runner
+# auto-checks joker order and issues `rearrange` if a better one exists.
+_JOKER_MUTATING_METHODS = {"buy", "sell", "pack", "use"}
+_REARRANGE_VALID_STATES = {"SHOP", "SELECTING_HAND", "SMODS_BOOSTER_OPENED"}
 
 
 def play_one_game(
@@ -46,6 +52,7 @@ def play_one_game(
             try:
                 state = client._rpc(action.method, action.params)
                 consecutive_errors = 0
+                state = _maybe_rearrange_jokers(client, state, action, log)
             except RpcError as e:
                 consecutive_errors += 1
                 logger.warning(
@@ -71,6 +78,34 @@ def play_one_game(
         log.close()
 
     return state
+
+
+def _maybe_rearrange_jokers(
+    client: BalatroClient, state: dict, action: Action, log: GameLog
+) -> dict:
+    """If the just-dispatched action could have changed the joker lineup AND we're
+    in a state where `rearrange` is legal, run the order heuristic and apply it.
+
+    Returns the (possibly updated) game state. Silent no-op when nothing to do.
+    """
+    if action.method not in _JOKER_MUTATING_METHODS:
+        return state
+    if state.get("state") not in _REARRANGE_VALID_STATES:
+        return state
+    jokers = (state.get("jokers") or {}).get("cards") or []
+    new_order = optimal_joker_order(jokers)
+    if new_order is None:
+        return state
+    try:
+        new_state = client.rearrange_jokers(new_order)
+        logger.info("auto-rearrange jokers: %s", new_order)
+        log.record(new_state.get("state", "?"), "rearrange",
+                   {"jokers": new_order}, state_summary(new_state))
+        return new_state
+    except RpcError as e:
+        # Mod rejected the rearrange — keep going with the un-rearranged state.
+        logger.warning("auto-rearrange failed: %s", e)
+        return state
 
 
 def _notify_dispatch_error(strategy: Strategy, action: Action, exc: RpcError) -> None:

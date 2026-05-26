@@ -16,6 +16,9 @@ logs/
 .idea/
 .vscode/
 
+# Claude Code (keep shared skills, ignore machine-local settings)
+.claude/settings.local.json
+
 # Backup files (e.g. version.dll.bak)
 *.bak
 
